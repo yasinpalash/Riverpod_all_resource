@@ -1,195 +1,265 @@
-import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:flutter_slider_drawer/flutter_slider_drawer.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:dio/dio.dart';
 
-void main() => runApp(const MaterialApp(
-      home: SantalHeritageHome(),
-      debugShowCheckedModeBanner: false,
-    ));
+// --- MODELS ---
+class Product {
+  final int id;
+  final String title;
+  final double price;
+  final String image;
+  final String category;
 
-class SantalHeritageHome extends StatefulWidget {
-  const SantalHeritageHome({super.key});
+  Product({required this.id, required this.title, required this.price, required this.image, required this.category});
 
-  @override
-  State<SantalHeritageHome> createState() => _SantalHeritageHomeState();
+  factory Product.fromJson(Map<String, dynamic> json) {
+    return Product(
+      id: json['id'],
+      title: json['title'],
+      price: (json['price'] as num).toDouble(),
+      image: json['image'],
+      category: json['category'],
+    );
+  }
 }
 
-class _SantalHeritageHomeState extends State<SantalHeritageHome> {
-  // Key to control the slider drawer
-  final GlobalKey<SliderDrawerState> _sliderDrawerKey =
-      GlobalKey<SliderDrawerState>();
+// --- PROVIDERS & SERVICES ---
 
+final dioProvider = Provider((ref) => Dio(BaseOptions(baseUrl: 'https://fakestoreapi.com')));
+
+// Authentication State
+final authProvider = StateProvider<bool>((ref) => false);
+
+// Fetch Products Provider
+final productsProvider = FutureProvider<List<Product>>((ref) async {
+  final dio = ref.watch(dioProvider);
+  final response = await dio.get('/products');
+  return (response.data as List).map((e) => Product.fromJson(e)).toList();
+});
+
+// Fetch User Profile Provider
+final profileProvider = FutureProvider<Map<String, dynamic>>((ref) async {
+  final dio = ref.watch(dioProvider);
+  final response = await dio.get('/users/1'); // Fetching first user as mock
+  return response.data;
+});
+
+// --- MAIN APP ---
+void main() {
+  runApp(const ProviderScope(child: DarazApp()));
+}
+
+class DarazApp extends StatelessWidget {
+  const DarazApp({super.key});
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      body: SafeArea(
-        child: SliderDrawer(
-          key: _sliderDrawerKey,
+    return MaterialApp(
+      debugShowCheckedModeBanner: false,
+      theme: ThemeData(primarySwatch: Colors.orange, useMaterial3: true),
+      home: const AuthWrapper(),
+    );
+  }
+}
 
-          // 1. The Menu (Drawer)
-          slider: _AppSliderMenu(),
-          // 2. The Main Body Content
-          child: const SantalHeritageCarousel(),
+class AuthWrapper extends ConsumerWidget {
+  const AuthWrapper({super.key});
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final isLoggedIn = ref.watch(authProvider);
+    return isLoggedIn ? const DarazHomeScreen() : const LoginScreen();
+  }
+}
+
+// --- SCREENS ---
+
+class LoginScreen extends ConsumerWidget {
+  const LoginScreen({super.key});
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return Scaffold(
+      body: Center(
+        child: ElevatedButton(
+          style: ElevatedButton.styleFrom(backgroundColor: Colors.orange, foregroundColor: Colors.white),
+          onPressed: () => ref.read(authProvider.notifier).state = true,
+          child: const Text("Login to Daraz Clone"),
         ),
       ),
     );
   }
 }
 
-/// The Main Carousel Content
-class SantalHeritageCarousel extends StatefulWidget {
-  const SantalHeritageCarousel({super.key});
-
+class DarazHomeScreen extends ConsumerStatefulWidget {
+  const DarazHomeScreen({super.key});
   @override
-  State<SantalHeritageCarousel> createState() => _SantalHeritageCarouselState();
+  ConsumerState<DarazHomeScreen> createState() => _DarazHomeScreenState();
 }
 
-class _SantalHeritageCarouselState extends State<SantalHeritageCarousel> {
-  final CarouselController _controller = CarouselController();
-  int _currentIndex = 0;
-  Timer? _timer;
-
-  final List<Map<String, String>> carouselData = [
-    {
-      "title": "Welcome to Santal Cultural Heritage",
-      "subtitle":
-          "Explore the rich cultural heritage, traditions, and history of the Santal community.",
-      "image":
-          "https://images.unsplash.com/photo-1582719508461-905c673771fd?q=80&w=1000&auto=format&fit=crop"
-    },
-    {
-      "title": "Santal Traditions & Lifestyle",
-      "subtitle":
-          "Discover customs, rituals, festivals, and everyday life of the Santal people.",
-      "image":
-          "https://images.unsplash.com/photo-1506744038136-46273834b3fb?q=80&w=1000&auto=format&fit=crop"
-    },
-    {
-      "title": "Art, Music & Identity",
-      "subtitle":
-          "Learn about Santal art forms, music, dance, and cultural expressions.",
-      "image":
-          "https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?q=80&w=1000&auto=format&fit=crop"
-    },
-  ];
+class _DarazHomeScreenState extends ConsumerState<DarazHomeScreen> with SingleTickerProviderStateMixin {
+  late TabController _tabController;
+  final List<String> categories = ["electronics", "jewelery", "men's clothing"];
 
   @override
   void initState() {
     super.initState();
-    _timer = Timer.periodic(const Duration(seconds: 5), (timer) {
-      if (mounted) {
-        setState(() {
-          _currentIndex = (_currentIndex + 1) % carouselData.length;
-        });
-        _controller.animateToItem(
-          _currentIndex,
-          curve: Curves.easeOutQuart,
-          duration: const Duration(milliseconds: 800),
-        );
-      }
-    });
+    _tabController = TabController(length: categories.length, vsync: this);
   }
 
   @override
   void dispose() {
-    _timer?.cancel();
-    _controller.dispose();
+    _tabController.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    double screenWidth = MediaQuery.of(context).size.width;
+    final profileAsync = ref.watch(profileProvider);
 
-    return Container(
-      color: const Color(0xFFF5F5F5),
-      child: Column(
-        children: [
-          const SizedBox(height: 20),
-          SizedBox(
-            height: 450,
-            child: CarouselView(
-              controller: _controller,
-              itemExtent: screenWidth * 0.85,
-              shrinkExtent: 200,
-              padding: const EdgeInsets.only(left: 16),
-              children:
-                  carouselData.map((data) => _buildHeroCard(data)).toList(),
-            ),
-          ),
-          const SizedBox(height: 20),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: List.generate(carouselData.length, (index) {
-              return AnimatedContainer(
-                duration: const Duration(milliseconds: 300),
-                margin: const EdgeInsets.symmetric(horizontal: 4),
-                height: 8,
-                width: _currentIndex == index ? 30 : 8,
-                decoration: BoxDecoration(
-                  color: _currentIndex == index
-                      ? const Color(0xFF8B4513)
-                      : Colors.grey.withOpacity(0.5),
-                  borderRadius: BorderRadius.circular(10),
+    return Scaffold(
+      body: RefreshIndicator(
+        onRefresh: () => ref.refresh(productsProvider.future),
+        // Ensures pull-to-refresh works even when the inner scrollable is active
+        notificationPredicate: (notification) => notification.depth == 1,
+        child: NestedScrollView(
+          headerSliverBuilder: (context, innerBoxIsScrolled) {
+            return [
+              // 1. Collapsible Header (Profile + Banner)
+              SliverAppBar(
+                expandedHeight: 200.0,
+                pinned: true,
+                stretch: true,
+                backgroundColor: Colors.orange,
+                flexibleSpace: FlexibleSpaceBar(
+                  title: innerBoxIsScrolled ? const Text("Daraz Shop") : null,
+                  background: profileAsync.when(
+                    data: (user) => Container(
+                      decoration: const BoxDecoration(
+                        gradient: LinearGradient(colors: [Colors.orange, Colors.deepOrange]),
+                      ),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          const CircleAvatar(radius: 30, foregroundColor: Colors.orange, child: Icon(Icons.person)),
+                          const SizedBox(height: 10),
+                          Text("${user['name']['firstname']} ${user['name']['lastname']}",
+                              style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold)),
+                          Text(user['email'], style: const TextStyle(color: Colors.white70)),
+                        ],
+                      ),
+                    ),
+                    loading: () => const Center(child: CircularProgressIndicator(color: Colors.white)),
+                    error: (_, __) => const Center(child: Text("Error loading profile")),
+                  ),
                 ),
-              );
-            }),
+                actions: [
+                  IconButton(onPressed: () => ref.read(authProvider.notifier).state = false, icon: const Icon(Icons.logout))
+                ],
+              ),
+
+              // 2. Sticky Tab Bar
+              // SliverOverlapAbsorber is critical to tell the inner list about the sticky header
+              SliverOverlapAbsorber(
+                handle: NestedScrollView.sliverOverlapAbsorberHandleFor(context),
+                sliver: SliverPersistentHeader(
+                  pinned: true,
+                  delegate: _StickyTabBarDelegate(
+                    child: Container(
+                      color: Colors.white,
+                      child: TabBar(
+                        controller: _tabController,
+                        indicatorColor: Colors.orange,
+                        labelColor: Colors.orange,
+                        unselectedLabelColor: Colors.grey,
+                        tabs: categories.map((c) => Tab(text: c.toUpperCase())).toList(),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ];
+          },
+          // 3. Horizontal Navigation (Swipable View)
+          body: TabBarView(
+            controller: _tabController,
+            children: categories.map((cat) => ProductTabView(category: cat)).toList(),
           ),
-        ],
+        ),
       ),
     );
   }
+}
 
-  Widget _buildHeroCard(Map<String, String> data) {
-    return Container(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(28),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          Image.network(data['image']!, fit: BoxFit.cover),
-          Container(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [Colors.transparent, Colors.black.withOpacity(0.8)],
-                stops: const [0.5, 1.0],
+class ProductTabView extends ConsumerWidget {
+  final String category;
+  const ProductTabView({required this.category, super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final productsAsync = ref.watch(productsProvider);
+
+    return SafeArea(
+      top: false,
+      bottom: false,
+      child: Builder(
+        builder: (context) {
+          return CustomScrollView(
+            // PageStorageKey prevents the scroll position from resetting when switching tabs
+            key: PageStorageKey<String>(category),
+            slivers: [
+              // Injector ensures the list doesn't hide behind the sticky tab bar
+              SliverOverlapInjector(handle: NestedScrollView.sliverOverlapAbsorberHandleFor(context)),
+
+              productsAsync.when(
+                data: (products) {
+                  final filteredList = products.where((p) => p.category == category).toList();
+                  return SliverPadding(
+                    padding: const EdgeInsets.all(10),
+                    sliver: SliverGrid(
+                      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: 2,
+                        mainAxisSpacing: 10,
+                        crossAxisSpacing: 10,
+                        childAspectRatio: 0.75,
+                      ),
+                      delegate: SliverChildBuilderDelegate(
+                            (context, index) => ProductCard(product: filteredList[index]),
+                        childCount: filteredList.length,
+                      ),
+                    ),
+                  );
+                },
+                loading: () => const SliverFillRemaining(child: Center(child: CircularProgressIndicator())),
+                error: (e, __) => SliverFillRemaining(child: Center(child: Text("Error: $e"))),
               ),
-            ),
-          ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+// --- UI COMPONENTS ---
+
+class ProductCard extends StatelessWidget {
+  final Product product;
+  const ProductCard({required this.product, super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      elevation: 2,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(child: Center(child: Image.network(product.image, height: 80))),
           Padding(
-            padding: const EdgeInsets.all(24.0),
+            padding: const EdgeInsets.all(8.0),
             child: Column(
-              mainAxisAlignment: MainAxisAlignment.end,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  data['title']!.toUpperCase(),
-                  style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 24,
-                      fontWeight: FontWeight.bold),
-                ),
-                const SizedBox(height: 10),
-                Text(
-                  data['subtitle']!,
-                  style: TextStyle(
-                      color: Colors.white.withOpacity(0.9), fontSize: 14),
-                ),
-                const SizedBox(height: 20),
-                ElevatedButton(
-                  onPressed: () {},
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF8B4513),
-                    foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12)),
-                  ),
-                  child: const Text("Explore Now"),
-                ),
+                Text(product.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.bold)),
+                const SizedBox(height: 4),
+                Text("\$${product.price}", style: const TextStyle(color: Colors.orange, fontSize: 16)),
               ],
             ),
           ),
@@ -199,85 +269,18 @@ class _SantalHeritageCarouselState extends State<SantalHeritageCarousel> {
   }
 }
 
-/// The Drawer/Slider Menu Widget
-class _AppSliderMenu extends StatelessWidget {
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      color: Colors.brown.shade800, // Background of the slider
-      child: ListView(
-        padding: EdgeInsets.zero,
-        children: [
-          const DrawerHeader(
-            decoration: BoxDecoration(color: Colors.transparent),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                CircleAvatar(
-                  radius: 30,
-                  backgroundColor: Colors.white24,
-                  child: Icon(Icons.account_balance, color: Colors.white),
-                ),
-                SizedBox(height: 15),
-                Text(
-                  'Heritage Menu',
-                  style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 22,
-                      fontWeight: FontWeight.bold),
-                ),
-              ],
-            ),
-          ),
-          _drawerItem(Icons.info_outline, 'About Project'),
-          _drawerItem(Icons.landscape, 'Plainland Santal'),
-          Theme(
-            data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
-            child: ExpansionTile(
-              leading: const Icon(Icons.collections, color: Colors.white70),
-              title: const Text('Collections',
-                  style: TextStyle(color: Colors.white)),
-              childrenPadding: const EdgeInsets.only(left: 20),
-              iconColor: Colors.white,
-              collapsedIconColor: Colors.white70,
-              children: [
-                _drawerItem(Icons.arrow_right, 'Cultural Items'),
-                _drawerItem(Icons.arrow_right, 'Educational'),
-                _drawerItem(Icons.arrow_right, 'Livelihood Tools'),
-                _drawerItem(Icons.arrow_right, 'Spiritual Objects'),
-              ],
-            ),
-          ),
-          Theme(
-            data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
-            child: ExpansionTile(
-              leading: const Icon(Icons.camera_roll, color: Colors.white70),
-              title: const Text('Exhibitions',
-                  style: TextStyle(color: Colors.white)),
-              childrenPadding: const EdgeInsets.only(left: 20),
-              iconColor: Colors.white,
-              collapsedIconColor: Colors.white70,
-              children: [
-                _drawerItem(Icons.photo_library, 'Photo Gallery'),
-                _drawerItem(Icons.audiotrack, 'Audio Archive'),
-                _drawerItem(Icons.video_library, 'Video Archive'),
-                _drawerItem(Icons.menu_book, 'Books & Manuscripts'),
-              ],
-            ),
-          ),
-          _drawerItem(Icons.newspaper, 'News'),
-          _drawerItem(Icons.event, 'Events'),
-          _drawerItem(Icons.contact_mail, 'Contact'),
-        ],
-      ),
-    );
-  }
+class _StickyTabBarDelegate extends SliverPersistentHeaderDelegate {
+  final Widget child;
+  _StickyTabBarDelegate({required this.child});
 
-  Widget _drawerItem(IconData icon, String title) {
-    return ListTile(
-      leading: Icon(icon, color: Colors.white70),
-      title: Text(title, style: const TextStyle(color: Colors.white)),
-      onTap: () {},
-    );
-  }
+  @override
+  double get minExtent => 48;
+  @override
+  double get maxExtent => 48;
+
+  @override
+  Widget build(BuildContext context, double shrinkOffset, bool overlapsContent) => child;
+
+  @override
+  bool shouldRebuild(_StickyTabBarDelegate oldDelegate) => false;
 }
